@@ -1,0 +1,10 @@
+<resources>
+    <style name="Theme.Hifzi" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/bg</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+    <color name="bg">#0B0B0D</color>
+    <color name="gold">#D4AF37</color>
+    <color name="burg">#7A1F33</color>
+</resources>
