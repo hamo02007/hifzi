@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">حفظي</string>
+    <string name="w_rotate">آية متجددة</string>
+    <string name="w_total">التقدم الكلي</string>
+    <string name="w_today">ورد النهاردة</string>
+    <string name="w_day">آية اليوم</string>
+    <string name="w_rotate_desc">آية بالرسم العثماني تتغير كل ربع ساعة</string>
+    <string name="w_total_desc">تقدمك الكلي في الحفظ</string>
+    <string name="w_today_desc">تقدمك في ورد النهاردة</string>
+    <string name="w_day_desc">آية عشوائية كل يوم مع اسم السورة ورقمها</string>
+    <string name="w_loading">حفظي</string>
+</resources>
