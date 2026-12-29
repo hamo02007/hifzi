@@ -1,0 +1,3 @@
+-keep class com.m7mdov.hifzi.widget.** { *; }
+-keep class com.m7mdov.hifzi.HifziApp { *; }
+-keep class com.m7mdov.hifzi.data.ReminderWorker { *; }
