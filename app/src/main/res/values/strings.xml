@@ -1,11 +1,6 @@
 <resources>
-    <string name="app_name">حِفظي</string>
-    <string name="w1">آية من آياتي</string>
-    <string name="w2">التقدم الكلي في الحفظ</string>
-    <string name="w3">ورد النهاردة</string>
-    <string name="w4">آية اليوم</string>
-    <string name="w1d">آية من اللي أثّرت فيك أو من القرآن كله، بتتغير كل ربع ساعة</string>
-    <string name="w2d">نسبة حفظك للقرآن كله</string>
-    <string name="w3d">تقدمك في ورد النهاردة</string>
-    <string name="w4d">آية عشوائية كل يوم بالخط العثماني</string>
+    <string name="w_ayah_desc">آية من آياتي أو من القرآن كله، بتتغيّر كل ربع ساعة</string>
+    <string name="w_overall_desc">تقدّمك الكلي في الحفظ</string>
+    <string name="w_today_desc">تقدّم ورد النهاردة</string>
+    <string name="w_daily_desc">آية اليوم بالرسم العثماني</string>
 </resources>

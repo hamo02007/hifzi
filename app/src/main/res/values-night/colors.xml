@@ -1,0 +1,9 @@
+<resources>
+    <color name="bg">#1B1713</color>
+    <color name="w_fill">#C726201A</color>
+    <color name="w_sheen">#1FFFFFFF</color>
+    <color name="w_rim">#4DFFFFFF</color>
+    <color name="w_text">#F0E4D0</color>
+    <color name="w_text2">#C7B9A4</color>
+    <color name="w_title">#DDBB72</color>
+</resources>

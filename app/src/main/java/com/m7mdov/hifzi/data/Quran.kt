@@ -2,123 +2,112 @@ package com.m7mdov.hifzi.data
 
 import android.content.Context
 import android.graphics.Typeface
+import androidx.compose.runtime.Immutable
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.File
 
-data class Surah(
-    val n: Int, val name: String, val ayahs: Int, val page: Int,
-    val planIndex: Int, val pages: Double
-)
+@Immutable data class Surah(val n: Int, val name: String, val ayahs: Int, val pages: Double)
 
-data class AyahRef(val surah: Int, val ayah: Int) {
+@Immutable data class AyahRef(val surah: Int, val ayah: Int) {
     fun key() = "$surah:$ayah"
     companion object {
-        fun parse(k: String): AyahRef? = k.split(":").takeIf { it.size == 2 }?.let {
-            val s = it[0].toIntOrNull(); val a = it[1].toIntOrNull()
-            if (s != null && a != null) AyahRef(s, a) else null
+        fun parse(k: String): AyahRef? {
+            val i = k.indexOf(':'); if (i <= 0) return null
+            val s = k.substring(0, i).toIntOrNull() ?: return null
+            val a = k.substring(i + 1).toIntOrNull() ?: return null
+            return if (s in 1..114 && a >= 1) AyahRef(s, a) else null
         }
     }
 }
 
-/** مستودع القرآن: كل البيانات من assets (أوفلاين بالكامل). */
+@Immutable data class PageSegment(val surah: Int, val fromAyah: Int, val toAyah: Int)
+
+/** بيانات المصحف كلها في الذاكرة كمصفوفات بسيطة (خفيفة وسريعة على الأجهزة الضعيفة) */
 object Quran {
-    lateinit var surahs: List<Surah>; private set
-    lateinit var planOrder: List<Int>; private set
-    var mushafPages = 569; private set
-    private var text: List<List<String>>? = null
-    private val tafsirCache = HashMap<String, List<String>>()
-    private var font: Typeface? = null
-    @Volatile private var ready = false
+    const val PAGES = 604
+    const val AYAHS = 6236
+    var surahs: List<Surah> = emptyList(); private set
+    var planOrder: List<Int> = emptyList(); private set
+    private var off = IntArray(115)
+    private var lines: Array<String> = emptyArray()
+    private var pageStart = IntArray(PAGES + 1)
+    private var pageJuz = IntArray(PAGES)
+    private var pageOfG = IntArray(AYAHS)
+    private var weightG = FloatArray(AYAHS)
+    private var surahPage = IntArray(115)
+    val juzStart = IntArray(31)
+    @Volatile var loaded = false; private set
+    @Volatile private var font: Typeface? = null
+    private val cache = android.util.LruCache<String, List<String>>(6)
 
-    @Synchronized
-    fun init(ctx: Context) {
-        if (ready) return
-        val js = JSONObject(ctx.assets.open("meta/surahs.json").bufferedReader().use { it.readText() })
+    @Synchronized fun load(ctx: Context) {
+        if (loaded) return
+        val am = ctx.assets
+        val js = runCatching { JSONObject(am.open("meta/surahs.json").bufferedReader().use { it.readText() }) }.getOrNull()
+        if (js == null) { surahs = List(114) { Surah(it + 1, "${it + 1}", 1, 1.0) }; planOrder = (114 downTo 1).toList(); loaded = true; return }
         val arr = js.getJSONArray("surahs")
-        surahs = (0 until arr.length()).map {
-            val o = arr.getJSONObject(it)
-            Surah(o.getInt("n"), o.getString("name"), o.getInt("ayahs"), o.getInt("page"),
-                o.getInt("plan"), o.getDouble("pages"))
+        surahs = List(arr.length()) { val o = arr.getJSONObject(it); Surah(o.getInt("n"), o.getString("name"), o.getInt("ayahs"), o.getDouble("pages")) }
+        val ord = js.getJSONArray("order"); planOrder = List(ord.length()) { ord.getInt(it) }
+        off = IntArray(115); for (i in 0 until 114) off[i + 1] = off[i] + surahs[i].ayahs
+        val l = am.open("quran/quran.txt").bufferedReader(Charsets.UTF_8).use { it.readLines() }
+        lines = Array(AYAHS) { l.getOrElse(it) { "" } }
+        val pj = JSONObject(am.open("quran/pages.json").bufferedReader().use { it.readText() })
+        val s = pj.getJSONArray("start"); val j = pj.getJSONArray("juz")
+        for (i in 0 until PAGES) { pageStart[i] = s.getInt(i); pageJuz[i] = j.getInt(i) }
+        pageStart[PAGES] = AYAHS
+        for (p in 0 until PAGES) {
+            var t = 0
+            for (g in pageStart[p] until pageStart[p + 1]) { pageOfG[g] = p + 1; t += lines[g].length.coerceAtLeast(1) }
+            for (g in pageStart[p] until pageStart[p + 1]) weightG[g] = lines[g].length.coerceAtLeast(1).toFloat() / t.coerceAtLeast(1)
         }
-        val ord = js.getJSONArray("order")
-        planOrder = (0 until ord.length()).map { ord.getInt(it) }
-        mushafPages = js.optInt("totalPages", 569)
-        ready = true
+        for (n in 1..114) surahPage[n] = pageOfG[off[n - 1]]
+        for (p in PAGES downTo 1) juzStart[pageJuz[p - 1]] = p
+        loaded = true
     }
 
-    fun surah(n: Int) = surahs[n - 1]
+    val hasText get() = loaded && lines.isNotEmpty() && lines[0].isNotEmpty()
+    fun surah(n: Int) = surahs[(n - 1).coerceIn(0, surahs.size - 1)]
+    fun global(r: AyahRef) = off[r.surah - 1] + r.ayah - 1
+    fun refOf(g: Int): AyahRef { var s = 1; while (s < 114 && off[s] <= g) s++; return AyahRef(s, g - off[s - 1] + 1) }
+    fun text(r: AyahRef) = lines.getOrElse(global(r)) { "" }
+    fun pageOf(r: AyahRef) = if (hasText) pageOfG[global(r)] else 1
+    fun weight(r: AyahRef) = if (hasText) weightG[global(r)] else 0.05f
+    fun juzOfPage(p: Int) = pageJuz[(p - 1).coerceIn(0, PAGES - 1)]
+    fun surahStartPage(s: Int) = surahPage[s].coerceAtLeast(1)
+    fun firstSurahOnPage(p: Int) = refOf(pageStart[p - 1]).surah
+    fun randomAyah(seed: Long) = refOf(java.util.Random(seed).nextInt(AYAHS))
 
-    @Synchronized
-    fun allText(ctx: Context): List<List<String>> {
-        text?.let { return it }
-        val t = try {
-            val a = JSONArray(ctx.assets.open("quran/quran.json").bufferedReader().use { it.readText() })
-            (0 until a.length()).map { i ->
-                val s = a.getJSONArray(i); (0 until s.length()).map { s.getString(it) }
-            }
-        } catch (e: Exception) {
-            surahs.map { s -> List(s.ayahs) { "" } }
+    fun segments(page: Int): List<PageSegment> {
+        if (!hasText) return emptyList()
+        val out = ArrayList<PageSegment>(3)
+        var g = pageStart[page - 1]; val end = pageStart[page]
+        while (g < end) {
+            val r = refOf(g); val segEnd = minOf(end - 1, off[r.surah] - 1)
+            out += PageSegment(r.surah, r.ayah, r.ayah + (segEnd - g)); g = segEnd + 1
         }
-        text = t
-        return t
+        return out
     }
 
-    fun ayah(ctx: Context, r: AyahRef): String =
-        allText(ctx).getOrNull(r.surah - 1)?.getOrNull(r.ayah - 1) ?: ""
-
-    /** تفسير: source = "ibnkathir" أو "muyassar" */
-    fun tafsir(ctx: Context, source: String, r: AyahRef): String {
-        val key = "$source/${r.surah}"
-        val list = synchronized(tafsirCache) {
-            tafsirCache.getOrPut(key) {
-                try {
-                    val a = JSONArray(ctx.assets.open("tafsir/$source/${r.surah}.json").bufferedReader().use { it.readText() })
-                    (0 until a.length()).map { a.getString(it) }
-                } catch (e: Exception) { emptyList() }
-            }
-        }
-        var t = list.getOrNull(r.ayah - 1).orEmpty()
-        // ابن كثير بيفسّر أحيانًا مجموعة آيات مرة واحدة: نرجع لأقرب آية قبلها فيها تفسير
-        if (t.isBlank() && source == "ibnkathir") {
-            var i = r.ayah - 2
-            while (i >= 0 && t.isBlank()) { t = list.getOrNull(i).orEmpty(); i-- }
-            if (t.isNotBlank()) t = "(تفسير مشترك مع آيات قبلها)\n\n$t"
-        }
-        return t
+    /** ابن كثير بيفسّر مجموعة آيات مرة واحدة: لو الآية فاضية نرجع لأقرب آية قبلها فيها تفسير */
+    fun tafsir(ctx: Context, src: String, r: AyahRef): String {
+        val key = "$src/${r.surah}"
+        val list = cache.get(key) ?: runCatching {
+            val a = JSONArray(ctx.assets.open("tafsir/$src/${r.surah}.json").bufferedReader().use { it.readText() })
+            List(a.length()) { a.optString(it) }
+        }.getOrDefault(emptyList()).also { cache.put(key, it) }
+        var i = r.ayah - 1
+        while (i >= 0 && list.getOrNull(i).isNullOrBlank()) i--
+        return if (i < 0) "" else (if (i != r.ayah - 1) "(تفسير الآيات من ${(i + 1).ar()})\n\n" else "") + list[i]
     }
 
-    fun quranFont(ctx: Context): Typeface {
-        font?.let { return it }
-        val f = try { Typeface.createFromAsset(ctx.assets, "fonts/quran.ttf") } catch (e: Exception) { Typeface.SERIF }
-        font = f
-        return f
-    }
-
-    fun randomAyah(seed: Long? = null): AyahRef {
-        val rnd = if (seed != null) java.util.Random(seed) else java.util.Random()
-        var k = rnd.nextInt(6236)
-        for (s in surahs) { if (k < s.ayahs) return AyahRef(s.n, k + 1); k -= s.ayahs }
-        return AyahRef(1, 1)
-    }
-
-    /** نسخ ملف المصحف لمجلد التطبيق (PdfRenderer محتاج ملف حقيقي) */
-    fun mushafFile(ctx: Context): File {
-        val f = File(ctx.filesDir, "mushaf.pdf")
-        if (!f.exists() || f.length() == 0L) {
-            ctx.assets.open("mushaf.pdf").use { i -> f.outputStream().use { o -> i.copyTo(o) } }
-        }
-        return f
-    }
-
-    /** السورة اللي بتبدأ في صفحة المصحف دي أو قبلها */
-    fun surahsOnPage(page: Int): List<Surah> {
-        val starting = surahs.filter { it.page == page }
-        val before = surahs.lastOrNull { it.page < page }
-        return (listOfNotNull(before) + starting).distinct()
+    fun quranFont(ctx: Context): Typeface = font ?: synchronized(this) {
+        font ?: runCatching { Typeface.createFromAsset(ctx.assets, "fonts/quran.ttf") }.getOrDefault(Typeface.SERIF).also { font = it }
     }
 }
 
-private val AR = charArrayOf('٠','١','٢','٣','٤','٥','٦','٧','٨','٩')
-fun Int.ar(): String = toString().map { if (it in '0'..'9') AR[it - '0'] else it }.joinToString("")
-fun String.arDigits(): String = map { if (it in '0'..'9') AR[it - '0'] else it }.joinToString("")
+private val AR = "٠١٢٣٤٥٦٧٨٩"
+fun Int.ar(): String = toString().arDigits()
+fun String.arDigits(): String { val b = StringBuilder(length); for (c in this) b.append(if (c in '0'..'9') AR[c - '0'] else c); return b.toString() }
+val JUZ_NAMES = listOf("الأول","الثاني","الثالث","الرابع","الخامس","السادس","السابع","الثامن","التاسع","العاشر",
+    "الحادي عشر","الثاني عشر","الثالث عشر","الرابع عشر","الخامس عشر","السادس عشر","السابع عشر","الثامن عشر","التاسع عشر","العشرون",
+    "الحادي والعشرون","الثاني والعشرون","الثالث والعشرون","الرابع والعشرون","الخامس والعشرون","السادس والعشرون","السابع والعشرون","الثامن والعشرون","التاسع والعشرون","الثلاثون")
