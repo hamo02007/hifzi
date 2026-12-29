@@ -1,28 +1,53 @@
 name: Build & Release
+
 on:
   push:
-    branches: ["**"]
+    branches: [ main, master ]
   workflow_dispatch:
+
 permissions:
   contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
       - uses: actions/setup-java@v4
-        with: { distribution: temurin, java-version: 17 }
+        with:
+          distribution: temurin
+          java-version: '17'
+
       - uses: actions/setup-python@v5
-        with: { python-version: '3.11' }
-      - run: python3 scripts/fetch_data.py
+        with:
+          python-version: '3.12'
+
+      - name: Version
+        run: echo "VNAME=$(tr -d '[:space:]' < version.txt).${{ github.run_number }}" >> $GITHUB_ENV
+
+      - name: Quran text, tafsir and fonts
+        run: python scripts/prepare_data.py
+
       - uses: gradle/actions/setup-gradle@v4
-        with: { gradle-version: '8.11.1' }
-      - run: gradle :app:assembleRelease --no-daemon --stacktrace
-      - run: mv app/build/outputs/apk/release/*.apk Hifzi-v4.0.${{ github.run_number }}.apk
+        with:
+          gradle-version: '8.11.1'
+
+      - name: Build APK
+        run: gradle :app:assembleRelease -PappVersionName=${{ env.VNAME }} -PappVersionCode=${{ github.run_number }} --no-daemon --stacktrace
+
+      - name: Rename
+        run: cp app/build/outputs/apk/release/app-release.apk "Hifzi-v${{ env.VNAME }}.apk"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Hifzi-v${{ env.VNAME }}
+          path: Hifzi-v${{ env.VNAME }}.apk
+
       - uses: softprops/action-gh-release@v2
         with:
-          tag_name: v4.0.${{ github.run_number }}
-          name: حِفظي 4.0.${{ github.run_number }}
-          body_path: CHANGELOG.md
-          files: Hifzi-*.apk
+          tag_name: v${{ env.VNAME }}
+          name: حفظي ${{ env.VNAME }}
+          body_path: RELEASE_NOTES.md
+          files: Hifzi-v${{ env.VNAME }}.apk
           make_latest: true
